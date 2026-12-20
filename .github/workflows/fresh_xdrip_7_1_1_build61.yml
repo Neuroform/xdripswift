@@ -1,10 +1,10 @@
-name: Fresh xDrip 7.1.1 Build 61
-run-name: Fresh xDrip 7.1.1 Build 61 from pristine upstream
+name: Fresh xDrip 7.1.1 Build renewal
+run-name: Fresh xDrip 7.1.1 Build renewal from pristine upstream
 
 on:
   push:
     branches: [clean-zero-upstream-7.1.1]
-    paths: ['.github/workflows/fresh_xdrip_7_1_1_build61.yml']
+    paths: ['.github/workflows/fresh_xdrip_7_1_1_renewal.yml']
   workflow_dispatch:
 
 jobs:
@@ -14,7 +14,7 @@ jobs:
     secrets: inherit
 
   build:
-    name: Build, upload and verify Build 61
+    name: Build, upload and verify Build renewal
     needs: validate
     runs-on: macos-26
     permissions:
@@ -63,19 +63,26 @@ jobs:
           set -euo pipefail
           IPA="$(find artifacts . -maxdepth 2 -name 'Xdrip4iOS.ipa' -print -quit)"
           test -n "$IPA"
-          rm -rf /tmp/xdrip-build61 && mkdir -p /tmp/xdrip-build61
-          unzip -q "$IPA" -d /tmp/xdrip-build61
-          APP="$(find /tmp/xdrip-build61/Payload -maxdepth 1 -name '*.app' -type d -print -quit)"
+          rm -rf /tmp/xdrip-renewal && mkdir -p /tmp/xdrip-renewal
+          unzip -q "$IPA" -d /tmp/xdrip-renewal
+          APP="$(find /tmp/xdrip-renewal/Payload -maxdepth 1 -name '*.app' -type d -print -quit)"
           test -n "$APP"
           VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")"
           BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")"
           echo "IPA version=$VERSION build=$BUILD"
           test "$VERSION" = "7.1.1"
-          test "$BUILD" = "61"
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          test "$BUILD" -gt 62
+          WATCH="$(find "$APP/Watch" -maxdepth 1 -name '*.app' -type d -print -quit)"
+          test -n "$WATCH"
+          test -n "$(find "$WATCH/PlugIns" -maxdepth 1 -name '*.appex' -type d -print -quit)"
+          test -n "$(find "$APP/PlugIns" -maxdepth 1 -iname '*Widget*.appex' -type d -print -quit)"
+          echo "RENEWAL_BUILD=$BUILD" >> "$GITHUB_ENV"
+          echo "Watch app, Watch extension and iPhone widget verified."
           codesign --verify --deep --strict "$APP"
-          echo "Signed Build 61 IPA verified."
+          echo "Signed Build renewal IPA verified."
 
-      - name: Upload Build 61 to TestFlight
+      - name: Upload Build renewal to TestFlight
         run: bundle exec fastlane release
         env:
           TEAMID: ${{ secrets.TEAMID }}
@@ -85,7 +92,7 @@ jobs:
           FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
 
-      - name: Verify Build 61 is actually available to internal TestFlight groups
+      - name: Verify Build renewal is actually available to internal TestFlight groups
         env:
           FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
           FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
@@ -132,13 +139,13 @@ jobs:
               token = make_token()
               params = {
                   "filter[app]": APP_ID,
-                  "filter[version]": "61",
+                  "filter[version]": os.environ["RENEWAL_BUILD"],
                   "fields[builds]": "version,processingState,expired,uploadedDate",
                   "limit": "20"
               }
               builds = api("/v1/builds?" + urllib.parse.urlencode(params), token)
               if not builds.get("data"):
-                  print("Build 61 not visible in App Store Connect yet; waiting...")
+                  print("Build renewal not visible in App Store Connect yet; waiting...")
                   time.sleep(15)
                   continue
 
@@ -150,7 +157,7 @@ jobs:
               last["expired"] = expired
 
               if state != "VALID" or expired:
-                  print(f"Build 61 processingState={state}, expired={expired}; waiting...")
+                  print(f"Build renewal processingState={state}, expired={expired}; waiting...")
                   time.sleep(15)
                   continue
 
@@ -158,7 +165,7 @@ jobs:
               internal = beta["data"]["attributes"].get("internalBuildState")
               last["internalBuildState"] = internal
               if internal != "IN_BETA_TESTING":
-                  print(f"Build 61 internalBuildState={internal}; waiting...")
+                  print(f"Build renewal internalBuildState={internal}; waiting...")
                   time.sleep(15)
                   continue
 
@@ -172,7 +179,7 @@ jobs:
               last["groups"] = present
               missing = [name for gid,name in REQUIRED_GROUPS.items() if gid not in present]
               if missing:
-                  print("Build 61 valid but not yet assigned to all required internal groups:", missing)
+                  print("Build renewal valid but not yet assigned to all required internal groups:", missing)
                   time.sleep(15)
                   continue
 
@@ -188,10 +195,10 @@ jobs:
               tester_state = tester["attributes"].get("state")
               last["testerState"] = tester_state
 
-              print("BUILD61_TESTFLIGHT_VERIFIED")
+              print("RENEWAL_TESTFLIGHT_VERIFIED")
               print(json.dumps({
                   "version": "7.1.1",
-                  "build": "61",
+                  "build": os.environ["RENEWAL_BUILD"],
                   "processingState": state,
                   "internalBuildState": internal,
                   "groups": present,
@@ -199,7 +206,7 @@ jobs:
               }, ensure_ascii=False, indent=2))
               sys.exit(0)
 
-          print("Timed out waiting for Build 61 TestFlight availability:")
+          print("Timed out waiting for Build renewal TestFlight availability:")
           print(json.dumps(last, ensure_ascii=False, indent=2))
           sys.exit(1)
           PY
@@ -208,7 +215,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: fresh-xdrip-7.1.1-build61-artifacts
+          name: fresh-xdrip-7.1.1-renewal-artifacts
           path: |
             artifacts
             buildlog
